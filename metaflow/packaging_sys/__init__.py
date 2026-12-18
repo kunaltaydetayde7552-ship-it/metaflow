@@ -770,11 +770,11 @@ class MetaflowCodeContentV1Base(MetaflowCodeContent, version_id=1):
         filename: str,
         content_type: ContentType,
     ) -> Optional[str]:
-        if content_type == ContentType.CODE_CONTENT:
+        if content_type in (ContentType.CODE_CONTENT, ContentType.MODULE_CONTENT):
             path_to_file = cls._get_codefile_path(
                 mfcontent_info, filename, in_archive=False
             )
-        elif content_type in (ContentType.OTHER_CONTENT, ContentType.MODULE_CONTENT):
+        elif content_type == ContentType.OTHER_CONTENT:
             path_to_file = cls._get_otherfile_path(
                 mfcontent_info, filename, in_archive=False
             )
@@ -837,13 +837,13 @@ class MetaflowCodeContentV1Base(MetaflowCodeContent, version_id=1):
         content_type: ContentType,
         packaging_backend: Type[PackagingBackend] = TarPackagingBackend,
     ) -> str:
-        if content_type == ContentType.CODE_CONTENT:
+        if content_type in (ContentType.CODE_CONTENT, ContentType.MODULE_CONTENT):
             path_to_file = cls._get_codefile_path(
-                mfcontent_info, filename, in_archive=False
+                mfcontent_info, filename, in_archive=True
             )
-        elif content_type in (ContentType.OTHER_CONTENT, ContentType.MODULE_CONTENT):
+        elif content_type == ContentType.OTHER_CONTENT:
             path_to_file = cls._get_otherfile_path(
-                mfcontent_info, filename, in_archive=False
+                mfcontent_info, filename, in_archive=True
             )
         else:
             raise ValueError(
@@ -863,22 +863,21 @@ class MetaflowCodeContentV1Base(MetaflowCodeContent, version_id=1):
         packaging_backend: Type[PackagingBackend] = TarPackagingBackend,
     ) -> List[Any]:
         to_return = []
-        module_content = set(mfcontent_info.get("module_files", []))
+        module_content = {
+            path.replace("\\", "/") for path in mfcontent_info.get("module_files", [])
+        }
         for member in packaging_backend.cls_list_members(archive):
             filename = packaging_backend.cls_member_name(member)
-            if filename.startswith(cls._other_dir) and (
-                content_types & ContentType.OTHER_CONTENT.value
+            normalized_filename = filename.replace("\\", "/")
+            if filename == MFCONTENT_MARKER or filename.startswith(
+                (cls._other_dir + "/", cls._other_dir + "\\")
             ):
-                to_return.append(member)
-            elif filename.startswith(cls._code_dir):
-                # Special case for marker which is a other content even if in code.
-                if filename == MFCONTENT_MARKER:
-                    if content_types & ContentType.OTHER_CONTENT.value:
-                        to_return.append(member)
-                    else:
-                        continue
-                # Here it is either module or code
-                if os.path.join(cls._code_dir, filename) in module_content:
+                if content_types & ContentType.OTHER_CONTENT.value:
+                    to_return.append(member)
+            elif filename.startswith((cls._code_dir + "/", cls._code_dir + "\\")):
+                # module_files already contains archive-relative paths under
+                # _code_dir; do not prefix _code_dir a second time.
+                if normalized_filename in module_content:
                     if content_types & ContentType.MODULE_CONTENT.value:
                         to_return.append(member)
                 elif content_types & ContentType.CODE_CONTENT.value:
